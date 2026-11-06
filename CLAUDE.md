@@ -7,7 +7,7 @@ Web app quản trị mạng SDN (đồ án/lab): đăng nhập (admin/viewer), t
 React (Vite :5173) --HTTP/JWT--> FastAPI (:8000, SQLite) --REST--> Ryu (:8080: sdn_brain + ofctl_rest + rest_topology) --OpenFlow 1.3--> Mininet/OVS
                                         \--SNMP (UDP 161)--> switch thật (CPU/RAM/nhiệt độ)
 ```
-- Backend + frontend chạy trên Windows; Ryu + Mininet chạy trên VM Ubuntu (mục 4). UI / thông báo lỗi / comment: tiếng Việt.
+- Hai môi trường: (a) dev — backend + frontend trên Windows, Ryu + Mininet trên VM Ubuntu cũ; (b) server ESXi `192.168.10.163` chạy TẤT CẢ trên một máy (mục 4.1). UI / thông báo lỗi / comment: tiếng Việt.
 
 ## 2. Module
 | Thư mục | Vai trò |
@@ -58,6 +58,17 @@ Topology Mininet: s1, s2, s3 (dự phòng); h1,h2@s1, h3,h4@s2 (10.0.0.1–4). P
 | Frontend | `cd frontend; npm run dev` / `npm run lint` / `npm run build` |
 
 **Thứ tự khởi động bắt buộc trên VM: `mn -c` → Ryu → Mininet.** Mininet chạy trước thì Ryu 4.34 ngừng gửi LLDP (link biến mất sau ~10 s). `mn -c` cũng kill `ryu-manager`; restart Ryu thì phải restart cả Mininet. Qua ssh: không `pkill -f ryu-manager` (giết luôn shell ssh); chạy nền bằng `setsid … < /dev/null > log 2>&1 &` và bọc `timeout`.
+
+### 4.1 Server một máy (ESXi, Ubuntu 24.04 `ubuntu-server`, `192.168.10.163`/`.164`, user `huyadmin`, 1 vCPU / 4 GB / ổ 8 GB)
+- Code: `~/SDN_Project` (cùng cấu trúc repo + `backend/.env`, `backend/sdn.db`). Truy cập: `http://192.168.10.163`, hoặc qua Tailscale `http://sdn-server` / `100.87.20.49` (máy Windows: `admin-pc` 100.113.7.84 — chỉ online khi app `tailscale-ipn` đang chạy).
+- nginx :80 phục vụ `/var/www/sdn` (bản build `frontend/dist`) và chuyển `/api/`, `/auth/` → backend `127.0.0.1:8000`. Frontend build với `frontend/.env.production` `VITE_API_URL=/` (cùng origin, không phụ thuộc IP).
+- Ryu REST chỉ nghe `127.0.0.1:8080` (`RYU_WSAPI_HOST=127.0.0.1` cho `restart_lab.sh`); OpenFlow :6653. `.env` server: `RYU_URL=http://127.0.0.1:8080`.
+- Backend venv Python 3.12 (Ubuntu) — 61/61 test đạt. Ryu: `~/ryu_env` Python 3.9 (deadsnakes) + Ryu từ git `faucetsdn/ryu` commit `d6cda4f4` tại `~/ryu_src`, symlink vào site-packages. Ryu 4.34 trên PyPI KHÔNG chạy với eventlet 0.31 (`ALREADY_HANDLED`); cài deps với `setuptools==67.6.1`.
+- `deploy/`: `nginx-sdn.conf`, `sdn-lab.service`, `sdn-backend.service`, `deploy.sh` (build → /var/www/sdn → nginx → systemd). systemd ĐÃ bật (`sdn-lab`, `sdn-backend` enabled): tự chạy khi Ubuntu khởi động. Khởi động lại: `sudo systemctl restart sdn-lab sdn-backend`; log: `journalctl -u sdn-backend`, `/tmp/ryu.log`. KHÔNG chạy tay uvicorn song song (trùng port 8000). Autostart máy ảo trong ESXi và BIOS là cấu hình riêng ngoài Ubuntu.
+- Cập nhật frontend: `npm run build` rồi `sudo rsync -a --delete dist/ /var/www/sdn/`.
+- IP LAN do DHCP cấp, đổi sau reboot (đã từng .163/.164 → .36/.37); dùng IP Tailscale `100.87.20.49` để cố định.
+- `mn -c` xoá `/tmp/*.log` → khởi động lab TRƯỚC backend; `/tmp` có sticky bit nên root không ghi đè được log của user khác. Không dùng `echo pass | sudo -S … < /dev/null` (`< /dev/null` đè mất mật khẩu).
+- Qua ssh không `pkill -f "iperf -…"` (khớp luôn dòng lệnh của shell ssh → tự giết); dùng `pkill -x iperf`.
 
 ## 5. API (prefix, quyền)
 - `/auth`: `POST /login` (form), `GET /me`, `POST /change-password`. **Không có đăng ký công khai** — tài khoản chỉ do admin tạo (`POST /api/users`) hoặc lệnh `create_user`.

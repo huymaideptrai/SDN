@@ -7,6 +7,8 @@ DIR="${1:-/home/huyadmin/ryu/SDN_Project}"
 RYU_USER="${SUDO_USER:-huyadmin}"
 RYU_BIN="/home/$RYU_USER/ryu_env/bin/ryu-manager"
 CAPACITY="${SDN_LINK_CAPACITY_MBPS:-50}"
+# REST Ryu (:8080) không có xác thực -> backend cùng máy thì đặt RYU_WSAPI_HOST=127.0.0.1
+WSAPI_HOST="${RYU_WSAPI_HOST:-0.0.0.0}"
 
 echo "== Dừng Mininet / Ryu cũ"
 pkill -TERM -f '^python3 custom_topology.py' && sleep 4
@@ -16,7 +18,7 @@ echo "   đã dọn"
 
 echo "== Khởi động Ryu (capacity ${CAPACITY} Mbps)"
 cd "$DIR"
-sudo -u "$RYU_USER" env SDN_LINK_CAPACITY_MBPS="$CAPACITY" setsid "$RYU_BIN" --observe-links \
+sudo -u "$RYU_USER" env SDN_LINK_CAPACITY_MBPS="$CAPACITY" setsid "$RYU_BIN" --observe-links --wsapi-host "$WSAPI_HOST" \
     sdn_brain.py ryu.app.ofctl_rest ryu.app.rest_topology > /tmp/ryu.log 2>&1 < /dev/null &
 for i in $(seq 1 20); do
     ss -ltn | grep -q ':8080 ' && break

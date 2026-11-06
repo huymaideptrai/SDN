@@ -1,0 +1,19 @@
+# Ryu + Mininet khi khởi động máy (đúng thứ tự mn -c -> Ryu -> Mininet do restart_lab.sh lo)
+[Unit]
+Description=SDN lab: Ryu controller + Mininet
+After=network-online.target openvswitch-switch.service
+Wants=network-online.target
+Requires=openvswitch-switch.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=SUDO_USER=huyadmin
+Environment=RYU_WSAPI_HOST=127.0.0.1
+Environment=SDN_LINK_CAPACITY_MBPS=50
+ExecStart=/bin/bash /home/huyadmin/SDN_Project/sdn_network/restart_lab.sh /home/huyadmin/SDN_Project/sdn_network
+ExecStop=/usr/bin/mn -c
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

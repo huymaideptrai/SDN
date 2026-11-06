@@ -1,0 +1,16 @@
+# Backend FastAPI, chỉ nghe nội bộ; nginx (:80) chuyển /api, /auth vào
+[Unit]
+Description=SDN backend (FastAPI)
+After=network-online.target sdn-lab.service
+Wants=network-online.target
+
+[Service]
+User=huyadmin
+WorkingDirectory=/home/huyadmin/SDN_Project/backend
+Environment=PYTHONUTF8=1
+ExecStart=/home/huyadmin/SDN_Project/backend/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
