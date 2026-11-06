@@ -100,8 +100,7 @@ Topology Mininet: s1, s2, s3 (dự phòng); h1,h2@s1, h3,h4@s2 (10.0.0.1–4). P
 - SNMP: mỗi lần đọc dùng `SnmpEngine` RIÊNG rồi `close_dispatcher()` — engine dùng chung + một thiết bị không phản hồi (ICMP port-unreachable trên Windows) làm mọi lần đọc song song thất bại và hỏng engine.
 - Switch Mininet KHÔNG có CPU/RAM/nhiệt độ (OVS phần mềm, OpenFlow không có trường này) → thẻ "Phần cứng switch" hiện "Chưa cấu hình SNMP". Không trỏ switch thật trong DB tới simulator.
 - Kiểm thử ghi trên hệ thống thật: chỉ đụng port/luật do test tạo, bấm nút theo đúng dòng; Dashboard poll liên tục nên không dùng `waitUntil: 'networkidle0'`. Kiểm thử SNMP bằng `snmpsim` (venv riêng, cần thêm `pysmi`; file `.snmprec` phải sắp OID tăng dần) trên bộ backend/frontend tách riêng (:8001/:5174, DB test).
-- `backend/sdn.db` và `__pycache__` vẫn đang được git track (đã có `.gitignore` nhưng chưa `git rm --cached`).
+- `backend/sdn.db` và `__pycache__` không còn được git track (đã `git rm --cached`) nhưng `sdn.db` vẫn còn trong lịch sử commit cũ. Checkout commit cũ sẽ ghi đè `sdn.db` đang dùng.
 
 ## 9. Câu hỏi còn mở
-- Có gỡ `sdn.db` / `__pycache__` khỏi git không? Commit lên `main` hay branch riêng?
 - Có cần mã hoá community / khoá SNMPv3 trong DB không?
