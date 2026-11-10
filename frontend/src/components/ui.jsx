@@ -1,3 +1,4 @@
+import { forwardRef } from 'react';
 import { IconAlert, IconInbox, IconRefresh } from './icons';
 
 export const Card = ({ title, subtitle, actions, children, flush = false, className = '' }) => (
@@ -17,15 +18,16 @@ export const Card = ({ title, subtitle, actions, children, flush = false, classN
 
 export const Spinner = () => <span className="spinner" role="status" aria-label="Đang tải" />;
 
-export const Button = ({ variant = 'default', size, loading = false, icon, children, className = '', ...rest }) => {
+export const Button = forwardRef(({ variant = 'default', size, loading = false, icon, children, className = '', ...rest }, ref) => {
     const cls = ['btn', variant !== 'default' && `btn-${variant}`, size && `btn-${size}`, className].filter(Boolean).join(' ');
     return (
-        <button className={cls} disabled={loading || rest.disabled} {...rest}>
+        <button ref={ref} className={cls} disabled={loading || rest.disabled} {...rest}>
             {loading ? <Spinner /> : icon}
             {children}
         </button>
     );
-};
+});
+Button.displayName = 'Button';
 
 export const Badge = ({ tone, children }) => (
     <span className={`badge ${tone ? `badge-${tone}` : ''}`}>{children}</span>

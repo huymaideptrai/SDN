@@ -68,6 +68,7 @@ const Control = () => {
     const [pending, setPending] = useState(null); // 'fw' | 'qos' | id của dòng đang xoá
 
     const dpid = selectedDpid ?? switches.list[0] ?? null;
+    const noSwitch = dpid === null;
     const dataKey = `${dpid}:${reloadKey}`;
 
     // Mỗi effect bỏ qua phản hồi của lần chạy đã bị thay thế (active=false), tránh dữ liệu cũ đè dữ liệu mới
@@ -116,11 +117,13 @@ const Control = () => {
     }, [dpid, reloadKey]);
 
     const reload = () => setReloadKey(k => k + 1);
-    const loaded = data.dpid === dpid && data.key !== null;
+    const loaded = !noSwitch && data.dpid === dpid && data.key !== null;
     const refreshing = loaded && data.key !== dataKey;
-    const flows = loaded && !data.error ? data.flows : [];
+    const flows = loaded && !data.error ? (data.flows || []) : [];
+    const profiles = loaded && !data.error ? (data.profiles || []) : [];
+    const ports = loaded && !data.error ? (data.ports || []) : [];
     const visibleFlows = filter === 'all' ? flows : flows.filter(f => f.kind === filter);
-    const qosPort = qosForm.port || (loaded && data.ports?.[0]?.port) || '';
+    const qosPort = qosForm.port || ports[0]?.port || '';
 
     // Cảnh báo khi cả 2 host nối vào cùng một switch KHÁC switch đang chọn: lưu lượng giữa chúng không đi qua switch này
     const srcSw = hostSwitch[fw.src.trim()];
@@ -131,6 +134,7 @@ const Control = () => {
 
     const handleAddFlow = async (e) => {
         e.preventDefault();
+        if (noSwitch) return;
         const base = { src_ip: fw.src || null, dst_ip: fw.dst || null, action: fw.action, priority: Number(fw.priority) };
         if (fw.action === 'DROP') {
             const ok = await confirm({
@@ -183,6 +187,7 @@ const Control = () => {
 
     const handleSetQos = async (e) => {
         e.preventDefault();
+        if (noSwitch || !qosPort) return;
         setPending('qos');
         try {
             const res = await axiosClient.post('/api/sdn/qos/config', {
@@ -220,17 +225,6 @@ const Control = () => {
     if (switches.status === 'loading') {
         return <Card><Skeleton height={28} width="40%" /><Skeleton height={200} style={{ marginTop: 16 }} /></Card>;
     }
-    if (switches.status === 'error') {
-        return <Card><ErrorState message={switches.error} onRetry={reload} /></Card>;
-    }
-    if (dpid === null) {
-        return (
-            <Card>
-                <EmptyState icon={<IconNetwork size={20} />} title="Chưa có switch nào kết nối"
-                    description="Khởi động Ryu rồi Mininet, sau đó tải lại trang." />
-            </Card>
-        );
-    }
 
     const countOf = (kind) => (kind === 'all' ? flows.length : flows.filter(f => f.kind === kind).length);
 
@@ -243,11 +237,32 @@ const Control = () => {
                 </div>
                 <label className="inline-select">
                     <span className="label">Switch</span>
-                    <select className="select" value={dpid} onChange={(e) => { setSelectedDpid(Number(e.target.value)); setQosForm({ port: '', rate: '' }); }}>
-                        {switches.list.map(d => <option key={d} value={d}>Switch {d}</option>)}
+                    <select
+                        className="select"
+                        value={dpid ?? ''}
+                        disabled={noSwitch}
+                        onChange={(e) => { setSelectedDpid(Number(e.target.value)); setQosForm({ port: '', rate: '' }); }}
+                    >
+                        {switches.list.length === 0 ? (
+                            <option value="">Chưa có switch</option>
+                        ) : (
+                            switches.list.map(d => <option key={d} value={d}>Switch {d}</option>)
+                        )}
                     </select>
                 </label>
             </div>
+
+            {switches.status === 'error' && (
+                <Alert tone="warning" icon={<IconShield size={16} />}>
+                    Chưa kết nối tới Ryu Controller ({switches.error}). Khởi động Ryu và Mininet để áp dụng cấu hình trực tiếp xuống switch.
+                </Alert>
+            )}
+
+            {switches.status === 'ok' && switches.list.length === 0 && (
+                <Alert tone="info" icon={<IconNetwork size={16} />}>
+                    Chưa có switch nào kết nối tới Controller. Khởi động Mininet để cấu hình Firewall và QoS.
+                </Alert>
+            )}
 
             {!admin && (
                 <Alert tone="info" icon={<IconLock size={16} />}>
@@ -287,7 +302,7 @@ const Control = () => {
                                         Tất cả switch ({switches.list.length})
                                     </button>
                                     <button type="button" aria-pressed={fw.scope === 'current'} className="scope" onClick={() => setFw({ ...fw, scope: 'current' })}>
-                                        Chỉ Switch {dpid}
+                                        {dpid !== null ? `Chỉ Switch ${dpid}` : 'Switch đang chọn'}
                                     </button>
                                 </div>
                             </Field>
@@ -298,7 +313,7 @@ const Control = () => {
                                 </Alert>
                             )}
                             <Button type="submit" variant="primary" loading={pending === 'fw'} icon={<IconShield size={14} />}
-                                disabled={!fw.src && !fw.dst}>
+                                disabled={noSwitch || (!fw.src && !fw.dst)}>
                                 Áp dụng luật
                             </Button>
                         </form>
@@ -310,9 +325,13 @@ const Control = () => {
                         <form className="form" onSubmit={handleSetQos}>
                             <div className="form-row">
                                 <Field label="Port" htmlFor="qos-port">
-                                    <select id="qos-port" className="select" value={qosPort} required disabled={!loaded || !data.ports?.length}
+                                    <select id="qos-port" className="select" value={qosPort} required disabled={!loaded || !ports.length}
                                         onChange={(e) => setQosForm({ ...qosForm, port: e.target.value })}>
-                                        {(data.ports || []).map(p => <option key={p.port} value={p.port}>{p.name || `Port ${p.port}`}</option>)}
+                                        {ports.length === 0 ? (
+                                            <option value="">Chưa có cổng</option>
+                                        ) : (
+                                            ports.map(p => <option key={p.port} value={p.port}>{p.name || `Port ${p.port}`}</option>)
+                                        )}
                                     </select>
                                 </Field>
                                 <Field label="Tốc độ tối đa (Mbps)" htmlFor="qos-rate">
@@ -328,39 +347,45 @@ const Control = () => {
                                     ))}
                                 </div>
                             </Field>
-                            <Button type="submit" variant="primary" loading={pending === 'qos'} icon={<IconGauge size={14} />}>
+                            <Button type="submit" variant="primary" loading={pending === 'qos'} icon={<IconGauge size={14} />}
+                                disabled={noSwitch || !ports.length}>
                                 Áp dụng giới hạn
                             </Button>
                         </form>
                     )}
                     <div style={{ marginTop: admin ? 20 : 0 }}>
                         <p className="label" style={{ marginBottom: 8 }}>Đang áp dụng</p>
-                        {!loaded && <Skeleton height={36} />}
-                        {loaded && data.error && <p className="hint">Không tải được danh sách QoS.</p>}
-                        {loaded && !data.error && data.profiles.length === 0 && (
+                        {noSwitch ? (
+                            <p className="hint">Chưa có switch nào kết nối.</p>
+                        ) : !loaded ? (
+                            <Skeleton height={36} />
+                        ) : data.error ? (
+                            <p className="hint">Không tải được danh sách QoS.</p>
+                        ) : profiles.length === 0 ? (
                             <p className="hint">Chưa có port nào bị giới hạn trên Switch {dpid}.</p>
+                        ) : (
+                            profiles.map(p => (
+                                <div key={p.id} className="toolbar" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid var(--border)' }}>
+                                    <span>
+                                        <span className="mono">{ports.find(x => x.port === p.port_no)?.name || `Port ${p.port_no}`}</span>{' '}
+                                        <Badge>{DIRECTIONS[p.direction] || p.direction}</Badge>{' '}
+                                        <Badge tone="info">{(p.max_bw / 1000).toLocaleString('vi-VN')} Mbps</Badge>
+                                    </span>
+                                    {admin && (
+                                        <Button size="sm" variant="danger" loading={pending === `qos-${p.port_no}-${p.direction}`}
+                                            onClick={() => handleRemoveQos(p.port_no, p.direction)}>
+                                            Bỏ giới hạn
+                                        </Button>
+                                    )}
+                                </div>
+                            ))
                         )}
-                        {loaded && !data.error && data.profiles.map(p => (
-                            <div key={p.id} className="toolbar" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid var(--border)' }}>
-                                <span>
-                                    <span className="mono">{data.ports?.find(x => x.port === p.port_no)?.name || `Port ${p.port_no}`}</span>{' '}
-                                    <Badge>{DIRECTIONS[p.direction] || p.direction}</Badge>{' '}
-                                    <Badge tone="info">{(p.max_bw / 1000).toLocaleString('vi-VN')} Mbps</Badge>
-                                </span>
-                                {admin && (
-                                    <Button size="sm" variant="danger" loading={pending === `qos-${p.port_no}-${p.direction}`}
-                                        onClick={() => handleRemoveQos(p.port_no, p.direction)}>
-                                        Bỏ giới hạn
-                                    </Button>
-                                )}
-                            </div>
-                        ))}
                     </div>
                 </Card>
             </div>
 
             <Card
-                title={`Bảng luật · Switch ${dpid}`}
+                title={dpid !== null ? `Bảng luật · Switch ${dpid}` : 'Bảng luật OpenFlow 1.3'}
                 subtitle={loaded && !data.error ? `Đọc trực tiếp từ switch lúc ${data.at.toLocaleTimeString('vi-VN')}` : 'Đọc trực tiếp từ switch'}
                 actions={(
                     <Button size="sm" icon={<IconRefresh size={14} />} loading={refreshing} onClick={reload}>Làm mới</Button>
@@ -375,17 +400,28 @@ const Control = () => {
                     ))}
                 </div>
 
-                {!loaded && (
+                {switches.status === 'error' && <ErrorState message={switches.error} onRetry={reload} />}
+                {switches.status !== 'error' && noSwitch && (
+                    <EmptyState
+                        icon={<IconNetwork size={20} />}
+                        title="Chưa có switch nào kết nối"
+                        description="Khởi động Ryu rồi Mininet, sau đó bấm Làm mới."
+                    />
+                )}
+                {!noSwitch && !loaded && (
                     <div style={{ padding: 20, display: 'grid', gap: 12 }}>
                         {[0, 1, 2, 3].map(i => <Skeleton key={i} height={20} />)}
                     </div>
                 )}
-                {loaded && data.error && <ErrorState message={data.error} onRetry={reload} />}
-                {loaded && !data.error && visibleFlows.length === 0 && (
-                    <EmptyState title="Không có luật nào"
-                        description={filter === 'all' ? 'Switch chưa có flow nào ngoài luật mặc định.' : `Không có luật loại "${KINDS[filter].label}" trên switch này.`} />
+                {!noSwitch && loaded && data.error && <ErrorState message={data.error} onRetry={reload} />}
+                {!noSwitch && loaded && !data.error && visibleFlows.length === 0 && (
+                    <EmptyState
+                        icon={<IconNetwork size={20} />}
+                        title="Không có luật nào"
+                        description={filter === 'all' ? 'Switch chưa có flow nào ngoài luật mặc định.' : `Không có luật loại "${KINDS[filter].label}" trên switch này.`}
+                    />
                 )}
-                {loaded && !data.error && visibleFlows.length > 0 && (
+                {!noSwitch && loaded && !data.error && visibleFlows.length > 0 && (
                     <div className="table-wrap">
                         <table className="table responsive">
                             <thead>
@@ -421,7 +457,8 @@ const Control = () => {
                                                         const dir = ingress ? 'ingress' : 'egress';
                                                         return (
                                                         <Button size="sm" variant="danger" loading={pending === `qos-${portNo}-${dir}`}
-                                                            onClick={() => handleRemoveQos(portNo, dir)}>
+                                                            onClick={() => handleRemoveQos(portNo, dir)}
+                                                            aria-label={`Bỏ QoS port ${portNo} chiều ${dir}`}>
                                                             Bỏ QoS
                                                         </Button>
                                                         );

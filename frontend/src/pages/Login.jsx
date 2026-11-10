@@ -3,7 +3,8 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { setToken, errorMessage, getCurrentUser } from '../api/auth';
 import { Alert, Button, Field } from '../components/ui';
-import { IconLock, IconNetwork } from '../components/icons';
+import { IconLock } from '../components/icons';
+import Logo from '../components/Logo';
 
 const Login = () => {
     const [username, setUsername] = useState('');
@@ -37,7 +38,7 @@ const Login = () => {
         <div className="login-page">
             <div className="card login-card">
                 <div className="login-head">
-                    <span className="brand-mark"><IconNetwork size={22} /></span>
+                    <Logo size={42} />
                     <div>
                         <h1 style={{ fontSize: 'var(--fs-xl)' }}>SDN Controller</h1>
                         <p className="page-desc">Đăng nhập để quản trị hạ tầng mạng</p>

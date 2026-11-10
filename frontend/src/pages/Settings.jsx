@@ -114,13 +114,44 @@ const ResetPasswordDialog = ({ user, onClose, onDone }) => {
     const toast = useToast();
     const [password, setPassword] = useState('');
     const [saving, setSaving] = useState(false);
+    const formRef = useRef(null);
     const inputRef = useRef(null);
+    const prevFocusRef = useRef(document.activeElement);
 
     useEffect(() => {
         inputRef.current?.focus();
-        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        const previousFocus = prevFocusRef.current;
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+                return;
+            }
+            if (e.key === 'Tab' && formRef.current) {
+                const focusable = formRef.current.querySelectorAll(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                );
+                if (!focusable.length) return;
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                previousFocus.focus();
+            }
+        };
     }, [onClose]);
 
     const handleSubmit = async (e) => {
@@ -138,7 +169,7 @@ const ResetPasswordDialog = ({ user, onClose, onDone }) => {
 
     return (
         <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-            <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="reset-title" onSubmit={handleSubmit}>
+            <form ref={formRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby="reset-title" onSubmit={handleSubmit}>
                 <div className="dialog-body" style={{ flexDirection: 'column' }}>
                     <h2 className="dialog-title" id="reset-title">Đặt lại mật khẩu cho {user.username}</h2>
                     <p className="dialog-msg">Người dùng sẽ phải dùng mật khẩu mới ở lần đăng nhập tiếp theo.</p>

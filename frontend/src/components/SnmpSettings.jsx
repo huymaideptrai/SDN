@@ -28,14 +28,45 @@ const SnmpDialog = ({ dpid, existing, onClose, onSaved }) => {
         v3_user: existing.v3_user || '', v3_auth_proto: existing.v3_auth_proto || '', v3_priv_proto: existing.v3_priv_proto || '',
     } : EMPTY_FORM));
     const [saving, setSaving] = useState(false);
+    const formRef = useRef(null);
     const hostRef = useRef(null);
+    const prevFocusRef = useRef(document.activeElement);
     const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
     useEffect(() => {
         hostRef.current?.focus();
-        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        const previousFocus = prevFocusRef.current;
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+                return;
+            }
+            if (e.key === 'Tab' && formRef.current) {
+                const focusable = formRef.current.querySelectorAll(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                );
+                if (!focusable.length) return;
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                previousFocus.focus();
+            }
+        };
     }, [onClose]);
 
     const handleSubmit = async (e) => {
@@ -65,7 +96,7 @@ const SnmpDialog = ({ dpid, existing, onClose, onSaved }) => {
 
     return (
         <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-            <form className="dialog dialog-wide" role="dialog" aria-modal="true" aria-labelledby="snmp-title" onSubmit={handleSubmit}>
+            <form ref={formRef} className="dialog dialog-wide" role="dialog" aria-modal="true" aria-labelledby="snmp-title" onSubmit={handleSubmit}>
                 <div className="dialog-body" style={{ flexDirection: 'column' }}>
                     <h2 className="dialog-title" id="snmp-title">SNMP cho Switch {dpid}</h2>
                     <p className="dialog-msg">Địa chỉ quản lý (management IP) và thông tin SNMP của switch thật. Switch Mininet không có SNMP.</p>

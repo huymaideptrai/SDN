@@ -3,7 +3,8 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { clearToken, errorMessage } from '../api/auth';
 import { Button } from './ui';
-import { IconDashboard, IconLogout, IconMenu, IconNetwork, IconSettings, IconSliders } from './icons';
+import Logo from './Logo';
+import { IconDashboard, IconLogout, IconMenu, IconMoon, IconSettings, IconSliders, IconSun } from './icons';
 
 const PAGES = [
     { to: '/dashboard', label: 'Tổng quan', icon: IconDashboard },
@@ -12,6 +13,17 @@ const PAGES = [
 ];
 
 const STATUS_POLL_MS = 10000;
+const THEME_STORAGE_KEY = 'sdn.theme';
+
+const getInitialTheme = () => {
+    try {
+        const saved = localStorage.getItem(THEME_STORAGE_KEY);
+        if (saved === 'light' || saved === 'dark') return saved;
+    } catch {
+        // ignore
+    }
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+};
 
 // Trạng thái thật của controller: lấy từ /api/sdn/switches, không giả lập
 const ControllerStatus = () => {
@@ -19,6 +31,7 @@ const ControllerStatus = () => {
 
     useEffect(() => {
         const check = async () => {
+            if (document.visibilityState === 'hidden') return;
             try {
                 const res = await axiosClient.get('/api/sdn/switches');
                 setStatus({ state: 'online', switches: res.data.switches.length });
@@ -28,7 +41,12 @@ const ControllerStatus = () => {
         };
         check();
         const id = setInterval(check, STATUS_POLL_MS);
-        return () => clearInterval(id);
+        const onVisibility = () => { if (document.visibilityState === 'visible') check(); };
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            clearInterval(id);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
     }, []);
 
     const view = {
@@ -47,9 +65,24 @@ const ControllerStatus = () => {
 
 const Layout = ({ user, children }) => {
     const [navOpen, setNavOpen] = useState(false);
+    const [theme, setTheme] = useState(getInitialTheme);
     const location = useLocation();
     const navigate = useNavigate();
     const current = PAGES.find(p => location.pathname.startsWith(p.to));
+
+    useEffect(() => {
+        document.documentElement.setAttribute('data-theme', theme);
+        try {
+            localStorage.setItem(THEME_STORAGE_KEY, theme);
+        } catch (e) {
+            void e;
+        }
+        window.dispatchEvent(new CustomEvent('sdn:theme-change', { detail: theme }));
+    }, [theme]);
+
+    const toggleTheme = () => {
+        setTheme(t => (t === 'dark' ? 'light' : 'dark'));
+    };
 
     const handleLogout = () => {
         clearToken();
@@ -60,11 +93,8 @@ const Layout = ({ user, children }) => {
         <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
             <aside className="sidebar" aria-label="Điều hướng chính">
                 <div className="brand">
-                    <span className="brand-mark"><IconNetwork size={16} /></span>
-                    <div>
-                        <div className="brand-name">SDN Controller</div>
-                        <div className="brand-sub">Quản trị mạng</div>
-                    </div>
+                    <Logo size={28} />
+                    <div className="brand-name">SDN Controller</div>
                 </div>
                 <nav className="nav">
                     {PAGES.map(({ to, label, icon: Icon }) => (
@@ -96,6 +126,16 @@ const Layout = ({ user, children }) => {
                     </Button>
                     <span className="topbar-title">{current?.label}</span>
                     <div className="topbar-right">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="btn-icon"
+                            onClick={toggleTheme}
+                            aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+                            title={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+                        >
+                            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+                        </Button>
                         <ControllerStatus />
                     </div>
                 </header>

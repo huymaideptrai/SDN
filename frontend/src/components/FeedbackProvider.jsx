@@ -6,19 +6,51 @@ import { IconAlert, IconCheck, IconX } from './icons';
 let toastSeq = 0;
 
 const ConfirmDialog = ({ options, onClose }) => {
+    const dialogRef = useRef(null);
     const cancelRef = useRef(null);
+    const prevFocusRef = useRef(document.activeElement);
 
     useEffect(() => {
         // Mặc định focus nút Huỷ để Enter không vô tình xác nhận thao tác nguy hiểm
         cancelRef.current?.focus();
-        const onKey = (e) => { if (e.key === 'Escape') onClose(false); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        const previousFocus = prevFocusRef.current;
+
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose(false);
+                return;
+            }
+            if (e.key === 'Tab' && dialogRef.current) {
+                const focusable = dialogRef.current.querySelectorAll(
+                    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                );
+                if (!focusable.length) return;
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                previousFocus.focus();
+            }
+        };
     }, [onClose]);
 
     return (
         <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(false); }}>
-            <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-msg">
+            <div ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-msg">
                 <div className="dialog-body">
                     <div className="dialog-icon"><IconAlert size={18} /></div>
                     <div style={{ minWidth: 0 }}>
