@@ -637,10 +637,10 @@ code, .mono {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: var(--fs-xs);
-  overflow-x: auto;
-  scrollbar-width: none;
+  /* Xuống dòng thay vì cuộn ngang ẩn: cuộn ẩn làm mất các mục cuối (luật firewall, chu kỳ đo) mà không có dấu hiệu */
+  flex-wrap: wrap;
+  row-gap: var(--sp-1);
 }
-.telemetry-ribbon::-webkit-scrollbar { display: none; }
 
 .ribbon-item {
   display: inline-flex;

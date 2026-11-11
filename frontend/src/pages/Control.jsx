@@ -241,7 +241,7 @@ const Control = () => {
                         className="select"
                         value={dpid ?? ''}
                         disabled={noSwitch}
-                        onChange={(e) => { setSelectedDpid(Number(e.target.value)); setQosForm({ port: '', rate: '' }); }}
+                        onChange={(e) => { setSelectedDpid(Number(e.target.value)); setQosForm(f => ({ ...f, port: '', rate: '' })); }}
                     >
                         {switches.list.length === 0 ? (
                             <option value="">Chưa có switch</option>
