@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { errorMessage } from '../api/auth';
+import { useToast } from '../context/feedback';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Skeleton } from '../components/ui';
-import { IconNetwork, IconGauge, IconRefresh } from '../components/icons';
+import {
+    IconCopy,
+    IconGauge,
+    IconMaximize,
+    IconMinimize,
+    IconNetwork,
+    IconPause,
+    IconPlay,
+    IconRefresh,
+    IconShield,
+    IconX,
+} from '../components/icons';
 import TopologyMap from '../components/TopologyMap';
 import BandwidthChart from '../components/BandwidthChart';
 import { DevicesCard, LoadBalancingCard, QosBadges, SwitchHealthCard } from '../components/NetworkPanels';
@@ -18,13 +31,13 @@ const formatMbps = (v) => (v >= 1000
     ? `${(v / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} Gbps`
     : `${v.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} Mbps`);
 
-// Hook polling có cơ chế tạm dừng khi tab trình duyệt ở trạng thái ẩn (tiết kiệm tài nguyên)
-const usePolling = (url, intervalMs, map = (d) => d) => {
+// Hook polling có cơ chế tạm dừng khi tab trình duyệt ở trạng thái ẩn hoặc user chọn Tạm dừng
+const usePolling = (url, intervalMs, map = (d) => d, paused = false) => {
     const [state, setState] = useState({ status: 'loading' });
     useEffect(() => {
         let active = true;
         const load = async () => {
-            if (document.visibilityState === 'hidden') return;
+            if (document.visibilityState === 'hidden' || paused) return;
             try {
                 const res = await axiosClient.get(url);
                 if (active) setState({ status: 'ok', data: map(res.data), at: Date.now() });
@@ -33,8 +46,9 @@ const usePolling = (url, intervalMs, map = (d) => d) => {
             }
         };
         load();
+        if (paused) return () => { active = false; };
         const id = setInterval(load, intervalMs);
-        const onVisibility = () => { if (document.visibilityState === 'visible') load(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible' && !paused) load(); };
         document.addEventListener('visibilitychange', onVisibility);
         return () => {
             active = false;
@@ -42,30 +56,36 @@ const usePolling = (url, intervalMs, map = (d) => d) => {
             document.removeEventListener('visibilitychange', onVisibility);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url, intervalMs]);
+    }, [url, intervalMs, paused]);
     return state;
 };
 
 const Dashboard = () => {
+    const navigate = useNavigate();
+    const toast = useToast();
+
     const [topo, setTopo] = useState({ status: 'loading' });
     const [policyCount, setPolicyCount] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
+    const [isPaused, setIsPaused] = useState(false);
     const [showInterfaces, setShowInterfaces] = useState(true);
     const [layoutVersion, setLayoutVersion] = useState(0);
+    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const [selectedDpid, setSelectedDpid] = useState(null);
     const [selectedPort, setSelectedPort] = useState(null);
+    const [selectedHost, setSelectedHost] = useState(null);
     const [qos, setQos] = useState({ dpid: null });
     const [history, setHistory] = useState({});
 
-    const routing = usePolling('/api/sdn/routing', ROUTING_POLL_MS);
-    const health = usePolling('/api/devices/health', HEALTH_POLL_MS);
-    const devices = usePolling('/api/sdn/devices', DEVICES_POLL_MS, (d) => d.devices);
+    const routing = usePolling('/api/sdn/routing', ROUTING_POLL_MS, (d) => d, isPaused);
+    const health = usePolling('/api/devices/health', HEALTH_POLL_MS, (d) => d, isPaused);
+    const devices = usePolling('/api/sdn/devices', DEVICES_POLL_MS, (d) => d.devices, isPaused);
 
     useEffect(() => {
         let active = true;
         const load = async () => {
-            if (document.visibilityState === 'hidden') return;
+            if (document.visibilityState === 'hidden' || isPaused) return;
             try {
                 const [topoRes, policyRes] = await Promise.all([
                     axiosClient.get('/api/sdn/topology'),
@@ -79,15 +99,16 @@ const Dashboard = () => {
             }
         };
         load();
+        if (isPaused) return () => { active = false; };
         const id = setInterval(load, TOPOLOGY_POLL_MS);
-        const onVisibility = () => { if (document.visibilityState === 'visible') load(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible' && !isPaused) load(); };
         document.addEventListener('visibilitychange', onVisibility);
         return () => {
             active = false;
             clearInterval(id);
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [reloadKey]);
+    }, [reloadKey, isPaused]);
 
     const switches = useMemo(() => (topo.nodes || []).filter(n => n.type === 'switch').sort((a, b) => a.dpid - b.dpid), [topo.nodes]);
     const hosts = (topo.nodes || []).filter(n => n.type === 'host');
@@ -117,7 +138,7 @@ const Dashboard = () => {
         if (dpid === null) return undefined;
         let active = true;
         const load = async () => {
-            if (document.visibilityState === 'hidden') return;
+            if (document.visibilityState === 'hidden' || isPaused) return;
             try {
                 const res = await axiosClient.get(`/api/sdn/qos/${dpid}`);
                 if (!active) return;
@@ -143,15 +164,16 @@ const Dashboard = () => {
             }
         };
         load();
+        if (isPaused) return () => { active = false; };
         const id = setInterval(load, QOS_POLL_MS);
-        const onVisibility = () => { if (document.visibilityState === 'visible') load(); };
+        const onVisibility = () => { if (document.visibilityState === 'visible' && !isPaused) load(); };
         document.addEventListener('visibilitychange', onVisibility);
         return () => {
             active = false;
             clearInterval(id);
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [dpid]);
+    }, [dpid, isPaused]);
 
     const qosReady = qos.dpid === dpid;
     const ports = qosReady && qos.stats ? qos.stats : [];
@@ -161,6 +183,40 @@ const Dashboard = () => {
     const chartData = port !== null ? history[`${dpid}_${port}`] || [] : [];
 
     const busiest = routing.data?.links?.reduce((m, l) => (l.utilization > (m?.utilization ?? -1) ? l : m), null);
+
+    // Host kết nối tới Switch và Port nào
+    const hostConnection = useMemo(() => {
+        if (!selectedHost || !topo.links) return null;
+        const link = topo.links.find(l => l.source === selectedHost.id || l.target === selectedHost.id);
+        if (!link) return null;
+        const isSource = link.source === selectedHost.id;
+        const swName = isSource ? link.target : link.source;
+        const portName = link.target_port || (link.port !== undefined ? `port ${link.port}` : null);
+        const dpidNum = Number(String(swName).replace(/\D/g, ''));
+        return { swName, portName, dpid: dpidNum };
+    }, [selectedHost, topo.links]);
+
+    // Phím tắt nhanh 1-9 để chuyển switch tức thì, ESC để đóng toàn màn hình
+    useEffect(() => {
+        const onKey = (e) => {
+            if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+            if (e.key === 'Escape' && isFullscreen) {
+                setIsFullscreen(false);
+                return;
+            }
+            const num = Number(e.key);
+            if (num >= 1 && num <= 9) {
+                const targetSw = switches.find(s => s.dpid === num);
+                if (targetSw) {
+                    setSelectedDpid(targetSw.dpid);
+                    setSelectedPort(null);
+                    setSelectedHost(null);
+                }
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [switches, isFullscreen]);
 
     // Tính trạng thái tổng thể của Ryu Controller
     const ryuStatus = topo.status === 'ok' ? 'ok' : topo.status === 'loading' ? 'wait' : 'err';
@@ -179,19 +235,28 @@ const Dashboard = () => {
                     </p>
                 </div>
                 <div className="toolbar">
+                    <Button
+                        size="sm"
+                        variant={isPaused ? 'primary' : 'ghost'}
+                        icon={isPaused ? <IconPlay size={14} /> : <IconPause size={14} />}
+                        onClick={() => setIsPaused(p => !p)}
+                        title={isPaused ? 'Tiếp tục đồng bộ dữ liệu thời gian thực' : 'Tạm dừng đồng bộ để kiểm tra số liệu'}
+                    >
+                        {isPaused ? 'Tiếp tục trực tiếp' : 'Tạm dừng'}
+                    </Button>
                     <Button size="sm" variant="ghost" icon={<IconRefresh size={14} />} onClick={() => setReloadKey(k => k + 1)}>
-                        Làm mới dữ liệu
+                        Làm mới
                     </Button>
                 </div>
             </div>
 
-            {/* 1. TELEMETRY RIBBON: Thanh trạng thái viễn thông liên hoàn, mật độ cao */}
+            {/* 1. TELEMETRY GRID: Thanh trạng thái viễn thông chia ô cân đối */}
             <section className="telemetry-ribbon" aria-label="Thanh trạng thái hạ tầng viễn thông">
                 <div className="ribbon-item">
                     <span className="ribbon-label">Bộ điều khiển</span>
-                    <span className="ribbon-badge">
+                    <span className="ribbon-val ribbon-badge">
                         <span className={`dot ${ryuStatus}`} />
-                        <span className="ribbon-val">{ryuStatusText}</span>
+                        <span>{ryuStatusText}</span>
                     </span>
                 </div>
 
@@ -202,7 +267,9 @@ const Dashboard = () => {
 
                 <div className="ribbon-item">
                     <span className="ribbon-label">Liên kết Trunk</span>
-                    <span className="ribbon-val">{switchLinks.length} Links</span>
+                    <span className="ribbon-val">
+                        {switchLinks.length} Links{routing.data?.capacity_mbps ? ` · ${routing.data.capacity_mbps} Mbps` : ''}
+                    </span>
                 </div>
 
                 <div className="ribbon-item">
@@ -217,18 +284,21 @@ const Dashboard = () => {
                 </div>
 
                 <div className="ribbon-item">
-                    <span className="ribbon-label">Dung lượng Trunk</span>
-                    <span className="ribbon-val">{routing.data?.capacity_mbps ? `${routing.data.capacity_mbps} Mbps` : '—'}</span>
-                </div>
-
-                <div className="ribbon-item">
                     <span className="ribbon-label">Luật Firewall</span>
                     <span className="ribbon-val">{policyCount ?? '—'} Active</span>
                 </div>
 
                 <div className="ribbon-item">
                     <span className="ribbon-label">Chu kỳ đo</span>
-                    <span className="ribbon-val">3s Realtime</span>
+                    <span className="ribbon-val">
+                        {isPaused ? (
+                            <span style={{ color: 'var(--warning)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span className="dot wait" /> Tạm dừng
+                            </span>
+                        ) : (
+                            '3s Realtime'
+                        )}
+                    </span>
                 </div>
             </section>
 
@@ -239,11 +309,11 @@ const Dashboard = () => {
             )}
 
             {/* 2. MASTER-DETAIL WORKSPACE: Topology Canvas (60%) + Telemetry Inspector (40%) */}
-            <div className="workspace-grid">
+            <div className={`workspace-grid ${isFullscreen ? 'topo-fullscreen-overlay' : ''}`}>
                 {/* Cột trái (~60%): Interactive Topology Canvas */}
                 <Card
                     title="Bản đồ mạng (Topology)"
-                    subtitle="Bấm trực tiếp vào switch để kích hoạt Inspector · kéo thả sắp xếp bố cục"
+                    subtitle="Bấm trực tiếp vào switch hoặc host để soi chi tiết · phím 1-9 để đổi switch"
                     actions={(
                         <div className="toolbar">
                             <div className="legend">
@@ -257,10 +327,56 @@ const Dashboard = () => {
                             <Button size="sm" variant="ghost" icon={<IconRefresh size={14} />} onClick={() => setLayoutVersion(v => v + 1)}>
                                 Đặt lại vị trí
                             </Button>
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={isFullscreen ? <IconMinimize size={14} /> : <IconMaximize size={14} />}
+                                onClick={() => setIsFullscreen(f => !f)}
+                                title={isFullscreen ? 'Thu nhỏ về giao diện thường' : 'Toàn màn hình sơ đồ'}
+                            >
+                                {isFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
+                            </Button>
                         </div>
                     )}
                     flush
                 >
+                    {selectedHost && (
+                        <div className="host-inspector-banner">
+                            <div className="host-inspector-info">
+                                <Badge tone="info">Host {selectedHost.name}</Badge>
+                                <span className="mono" style={{ fontSize: 12 }}>MAC: {selectedHost.mac}</span>
+                                {hostConnection && (
+                                    <span className="hint" style={{ fontSize: 12 }}>
+                                        Nối vào <b>{hostConnection.swName}</b> {hostConnection.portName ? `(${hostConnection.portName})` : ''}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="host-inspector-actions">
+                                <Button
+                                    size="sm"
+                                    icon={<IconCopy size={13} />}
+                                    onClick={() => {
+                                        navigator.clipboard.writeText(selectedHost.name);
+                                        toast.success('Đã sao chép IP', selectedHost.name);
+                                    }}
+                                >
+                                    Sao chép IP
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="primary"
+                                    icon={<IconShield size={13} />}
+                                    onClick={() => {
+                                        navigate(`/control?src=${selectedHost.name}${hostConnection?.dpid ? `&dpid=${hostConnection.dpid}` : ''}`);
+                                    }}
+                                >
+                                    Chặn ở Firewall
+                                </Button>
+                                <Button size="sm" variant="ghost" icon={<IconX size={13} />} onClick={() => setSelectedHost(null)} aria-label="Đóng thông tin Host" />
+                            </div>
+                        </div>
+                    )}
+
                     {topo.status === 'loading' && <div className="topo-box" style={{ padding: 20 }}><Skeleton height={360} /></div>}
                     {topo.status === 'error' && <ErrorState message={topo.error} onRetry={() => setReloadKey(k => k + 1)} />}
                     {topo.status === 'ok' && switches.length === 0 && (
@@ -276,9 +392,14 @@ const Dashboard = () => {
                                 showInterfaces={showInterfaces}
                                 layoutVersion={layoutVersion}
                                 selectedDpid={dpid}
+                                selectedHostId={selectedHost?.id}
                                 onSelectSwitch={(newDpid) => {
                                     setSelectedDpid(newDpid);
                                     setSelectedPort(null);
+                                    setSelectedHost(null);
+                                }}
+                                onSelectHost={(hostNode) => {
+                                    setSelectedHost(hostNode);
                                 }}
                             />
                             {hosts.length === 0 && (
@@ -305,7 +426,7 @@ const Dashboard = () => {
                                     role="tab"
                                     aria-selected={dpid === s.dpid}
                                     className={`switch-pill-btn ${dpid === s.dpid ? 'active' : ''}`}
-                                    onClick={() => { setSelectedDpid(s.dpid); setSelectedPort(null); }}
+                                    onClick={() => { setSelectedDpid(s.dpid); setSelectedPort(null); setSelectedHost(null); }}
                                 >
                                     s{s.dpid}
                                 </button>
@@ -360,19 +481,28 @@ const Dashboard = () => {
                                 {ports.length === 0 ? (
                                     <span className="hint">{qosReady ? 'Không có cổng' : 'Đang đọc cổng...'}</span>
                                 ) : (
-                                    ports.map(p => (
-                                        <button
-                                            key={p.port}
-                                            type="button"
-                                            className={`port-chip-btn ${port === p.port ? 'active' : ''}`}
-                                            onClick={() => setSelectedPort(p.port)}
-                                        >
-                                            {p.name || `Port ${p.port}`}
-                                            {p.measured && (p.tx_mbps + p.rx_mbps > 0) && (
-                                                <span style={{ color: 'var(--success)', marginLeft: 4 }}>●</span>
-                                            )}
-                                        </button>
-                                    ))
+                                    ports.map(p => {
+                                        const hasQos = Boolean(p.qos_in?.configured || p.qos_out?.configured);
+                                        const totalMbps = (p.tx_mbps || 0) + (p.rx_mbps || 0);
+                                        return (
+                                            <button
+                                                key={p.port}
+                                                type="button"
+                                                className={`port-chip-btn ${port === p.port ? 'active' : ''}`}
+                                                onClick={() => { setSelectedPort(p.port); setSelectedHost(null); }}
+                                            >
+                                                <span>{p.name || `Port ${p.port}`}</span>
+                                                {totalMbps > 0.05 && (
+                                                    <span className={`port-traffic-badge ${totalMbps > 50 ? 'hot' : ''}`} title={`Tổng lưu lượng: ${totalMbps.toFixed(1)} Mbps`}>
+                                                        {totalMbps.toFixed(1)}M
+                                                    </span>
+                                                )}
+                                                {hasQos && (
+                                                    <span className="port-qos-badge" title="Đang áp dụng giới hạn băng thông QoS">QoS</span>
+                                                )}
+                                            </button>
+                                        );
+                                    })
                                 )}
                             </div>
 

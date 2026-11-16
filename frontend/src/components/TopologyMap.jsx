@@ -92,7 +92,9 @@ const TopologyMap = ({
     showInterfaces = true,
     layoutVersion = 0,
     selectedDpid = null,
+    selectedHostId = null,
     onSelectSwitch = null,
+    onSelectHost = null,
 }) => {
     const theme = useCurrentTheme();
     const colors = THEME_COLORS[theme] || THEME_COLORS.dark;
@@ -175,18 +177,21 @@ const TopologyMap = ({
                 if (!p) return null;
                 const isSwitch = n.type === 'switch';
                 const isSelected = isSwitch && selectedDpid === n.dpid;
+                const isHostSelected = !isSwitch && selectedHostId === n.id;
                 return (
                     <g key={n.id} transform={`translate(${p.x},${p.y})`}
-                        className={`topo-node ${isSelected ? 'selected' : ''}`}
+                        className={`topo-node ${isSelected || isHostSelected ? 'selected' : ''}`}
                         onPointerDown={(e) => {
                             e.currentTarget.setPointerCapture?.(e.pointerId);
                             setDrag(n.id);
                             if (isSwitch && onSelectSwitch) {
                                 onSelectSwitch(n.dpid);
+                            } else if (!isSwitch && onSelectHost) {
+                                onSelectHost(n);
                             }
                         }}
                         style={{ cursor: drag === n.id ? 'grabbing' : 'grab', touchAction: 'none' }}>
-                        <title>{isSwitch ? `Switch ${n.dpid}${isSelected ? ' (Đang chọn)' : ' (Bấm để xem chi tiết)'}` : `Host ${n.name} · MAC ${n.mac}`}</title>
+                        <title>{isSwitch ? `Switch ${n.dpid}${isSelected ? ' (Đang chọn)' : ' (Bấm để xem chi tiết)'}` : `Host ${n.name} · MAC ${n.mac}${isHostSelected ? ' (Đang chọn)' : ' (Bấm để xem thông tin)'}`}</title>
                         {isSwitch ? (
                             <>
                                 {isSelected && (
@@ -206,11 +211,14 @@ const TopologyMap = ({
                             </>
                         ) : (
                             <>
-                                <circle r={15} fill={colors.hostFill} stroke={colors.hostStroke} strokeWidth={1.6} />
-                                <rect x={-7} y={-6} width={14} height={9} rx={1.5} stroke={colors.hostStroke} strokeWidth={1.3} fill="none" />
-                                <path d="M-4 6h8" stroke={colors.hostStroke} strokeWidth={1.3} />
+                                {isHostSelected && (
+                                    <circle r={20} fill="none" stroke="var(--info)" strokeWidth={2} strokeDasharray="3 3" opacity={0.95} />
+                                )}
+                                <circle r={15} fill={isHostSelected ? 'var(--surface-2)' : colors.hostFill} stroke={isHostSelected ? 'var(--info)' : colors.hostStroke} strokeWidth={isHostSelected ? 2 : 1.6} />
+                                <rect x={-7} y={-6} width={14} height={9} rx={1.5} stroke={isHostSelected ? 'var(--info)' : colors.hostStroke} strokeWidth={1.3} fill="none" />
+                                <path d="M-4 6h8" stroke={isHostSelected ? 'var(--info)' : colors.hostStroke} strokeWidth={1.3} />
                                 {/* Chưa biết IP (chưa có lưu lượng) -> name là MAC đầy đủ, quá dài: chỉ hiện đuôi MAC */}
-                                <text y={30} textAnchor="middle" fontSize={12} fill={colors.label} fontFamily="var(--mono)">
+                                <text y={30} textAnchor="middle" fontSize={12} fill={isHostSelected ? 'var(--info)' : colors.label} fontWeight={isHostSelected ? 700 : 400} fontFamily="var(--mono)">
                                     {n.name === n.mac ? `MAC …${n.mac.slice(-5)}` : n.name}
                                 </text>
                             </>
