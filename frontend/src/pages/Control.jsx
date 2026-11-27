@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { isAdmin, errorMessage } from '../api/auth';
 import { useConfirm, useToast } from '../context/feedback';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Skeleton } from '../components/ui';
-import { IconGauge, IconLock, IconNetwork, IconRefresh, IconShield, IconTrash } from '../components/icons';
+import { IconCopy, IconGauge, IconLock, IconNetwork, IconRefresh, IconSearch, IconShield, IconTrash, IconX } from '../components/icons';
 
 const KINDS = {
     policy: { label: 'Firewall', tone: 'accent' },
@@ -56,12 +56,26 @@ const Control = () => {
     const confirm = useConfirm();
 
     const [switches, setSwitches] = useState({ status: 'loading', list: [] });
-    const [selectedDpid, setSelectedDpid] = useState(null);
+    const [selectedDpid, setSelectedDpid] = useState(() => {
+        const pDpid = new URLSearchParams(window.location.search).get('dpid');
+        return pDpid ? Number(pDpid) : null;
+    });
     const [reloadKey, setReloadKey] = useState(0);
     const [data, setData] = useState({ key: null });
     const [filter, setFilter] = useState('all');
+    const [search, setSearch] = useState('');
+    const [onlineHosts, setOnlineHosts] = useState([]);
 
-    const [fw, setFw] = useState({ src: '', dst: '', action: 'DROP', priority: 100, scope: 'all' });
+    const [fw, setFw] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        return {
+            src: params.get('src') || '',
+            dst: params.get('dst') || '',
+            action: 'DROP',
+            priority: 100,
+            scope: 'all',
+        };
+    });
     // IP host -> switch mà host đó nối vào (để cảnh báo luật đặt sai switch)
     const [hostSwitch, setHostSwitch] = useState({});
     const [qosForm, setQosForm] = useState({ port: '', rate: '', direction: 'ingress' });
@@ -79,9 +93,13 @@ const Control = () => {
                 const res = await axiosClient.get('/api/sdn/switches');
                 if (!active) return;
                 setSwitches({ status: 'ok', list: res.data.switches });
-                // Topology chỉ dùng cho cảnh báo -> lỗi ở đây không chặn trang
+                // Topology chỉ dùng cho cảnh báo và gợi ý Host
                 const topo = await axiosClient.get('/api/sdn/topology').catch(() => null);
                 if (topo && active) {
+                    // Chỉ gợi ý host đã biết IP (chưa học được IP thì backend để tên = MAC, không dùng làm IP được)
+                    const hs = topo.data.nodes.filter(n => n.type === 'host' && /^\d{1,3}(\.\d{1,3}){3}$/.test(n.name))
+                        .map(h => ({ id: h.id, ip: h.name, mac: h.mac }));
+                    setOnlineHosts(hs);
                     const macToIp = Object.fromEntries(topo.data.nodes.filter(n => n.type === 'host').map(n => [n.id, n.name]));
                     setHostSwitch(Object.fromEntries(topo.data.links.filter(l => l.port !== undefined)
                         .map(l => [macToIp[l.source], Number(l.target.slice(1))])));
@@ -119,11 +137,42 @@ const Control = () => {
     const reload = () => setReloadKey(k => k + 1);
     const loaded = !noSwitch && data.dpid === dpid && data.key !== null;
     const refreshing = loaded && data.key !== dataKey;
-    const flows = loaded && !data.error ? (data.flows || []) : [];
+    const flows = useMemo(() => (loaded && !data.error ? (data.flows || []) : []), [loaded, data]);
     const profiles = loaded && !data.error ? (data.profiles || []) : [];
     const ports = loaded && !data.error ? (data.ports || []) : [];
-    const visibleFlows = filter === 'all' ? flows : flows.filter(f => f.kind === filter);
+    
+    // Lọc theo danh mục và tìm kiếm nhanh theo từ khoá (IP, port, priority, action)
+    const visibleFlows = useMemo(() => {
+        const base = filter === 'all' ? flows : flows.filter(f => f.kind === filter);
+        if (!search.trim()) return base;
+        const q = search.trim().toLowerCase();
+        return base.filter(f => {
+            const matchStr = describeMatch(f.match).toLowerCase();
+            const kindStr = (KINDS[f.kind]?.label || f.kind).toLowerCase();
+            const actStr = f.actions.join(' ').toLowerCase();
+            const prioStr = String(f.priority);
+            const tableStr = String(f.table_id);
+            return matchStr.includes(q) || kindStr.includes(q) || actStr.includes(q) || prioStr.includes(q) || tableStr.includes(q);
+        });
+    }, [flows, filter, search]);
+
     const qosPort = qosForm.port || ports[0]?.port || '';
+
+    // Sao chép luật có sẵn lên biểu mẫu để sửa nhanh
+    const handleCloneFlow = (flow) => {
+        const src = flow.match?.nw_src ? String(flow.match.nw_src) : '';
+        const dst = flow.match?.nw_dst ? String(flow.match.nw_dst) : '';
+        const action = flow.actions.length === 0 ? 'DROP' : 'ALLOW';
+        setFw(f => ({
+            ...f,
+            src,
+            dst,
+            action,
+            priority: flow.priority || 100,
+        }));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast.info('Đã sao chép luật vào biểu mẫu', `${action} ${src || '*'} → ${dst || '*'}`);
+    };
 
     // Cảnh báo khi cả 2 host nối vào cùng một switch KHÁC switch đang chọn: lưu lượng giữa chúng không đi qua switch này
     const srcSw = hostSwitch[fw.src.trim()];
@@ -284,6 +333,34 @@ const Control = () => {
                                         onChange={(e) => setFw({ ...fw, dst: e.target.value })} />
                                 </Field>
                             </div>
+                            {onlineHosts.length > 0 && (
+                                <div className="quick-chips-row">
+                                    <span className="quick-chips-label">Gợi ý Host trực tuyến:</span>
+                                    {onlineHosts.map(h => (
+                                        <button
+                                            key={h.id}
+                                            type="button"
+                                            className="quick-chip-btn"
+                                            onClick={() => {
+                                                if (!fw.src) setFw(f => ({ ...f, src: h.ip }));
+                                                else if (!fw.dst && fw.src !== h.ip) setFw(f => ({ ...f, dst: h.ip }));
+                                                else setFw(f => ({ ...f, src: h.ip }));
+                                            }}
+                                            title={`Bấm để điền ${h.ip} vào biểu mẫu`}
+                                        >
+                                            {h.ip}
+                                        </button>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        className="swap-inputs-btn"
+                                        onClick={() => setFw(f => ({ ...f, src: f.dst, dst: f.src }))}
+                                        title="Đổi chiều IP nguồn và IP đích"
+                                    >
+                                        ⇄ Đổi chiều
+                                    </button>
+                                </div>
+                            )}
                             <div className="form-row">
                                 <Field label="Hành động">
                                     <div className="segmented" role="group" aria-label="Hành động">
@@ -392,12 +469,29 @@ const Control = () => {
                 )}
                 flush
             >
-                <div className="toolbar" style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)' }}>
-                    {FILTERS.map(k => (
-                        <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                            {k === 'all' ? 'Tất cả' : KINDS[k].label}<span className="count">{loaded ? countOf(k) : ''}</span>
-                        </button>
-                    ))}
+                <div className="toolbar" style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {FILTERS.map(k => (
+                            <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                                {k === 'all' ? 'Tất cả' : KINDS[k].label}<span className="count">{loaded ? countOf(k) : ''}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flow-search-wrap">
+                        <IconSearch size={14} className="flow-search-icon" />
+                        <input
+                            type="text"
+                            className="input flow-search-input"
+                            placeholder="Tìm IP, port, action, priority..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                        />
+                        {search && (
+                            <button type="button" className="flow-search-clear" onClick={() => setSearch('')} aria-label="Xoá tìm kiếm">
+                                <IconX size={12} />
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 {switches.status === 'error' && <ErrorState message={switches.error} onRetry={reload} />}
@@ -418,7 +512,7 @@ const Control = () => {
                     <EmptyState
                         icon={<IconNetwork size={20} />}
                         title="Không có luật nào"
-                        description={filter === 'all' ? 'Switch chưa có flow nào ngoài luật mặc định.' : `Không có luật loại "${KINDS[filter].label}" trên switch này.`}
+                        description={search.trim() ? `Không có luật nào khớp với từ khoá "${search}".` : filter === 'all' ? 'Switch chưa có flow nào ngoài luật mặc định.' : `Không có luật loại "${KINDS[filter].label}" trên switch này.`}
                     />
                 )}
                 {!noSwitch && loaded && !data.error && visibleFlows.length > 0 && (
@@ -444,6 +538,13 @@ const Control = () => {
                                             <td data-label="Packets" className="num">{flow.packet_count.toLocaleString('vi-VN')}</td>
                                             {admin && (
                                                 <td className="actions">
+                                                    {(flow.kind === 'policy' || flow.match?.nw_src || flow.match?.nw_dst) && (
+                                                        <Button size="sm" variant="ghost" icon={<IconCopy size={13} />}
+                                                            onClick={() => handleCloneFlow(flow)}
+                                                            title="Sao chép luật lên biểu mẫu để chỉnh sửa nhanh">
+                                                            Sao chép
+                                                        </Button>
+                                                    )}
                                                     {flow.kind === 'policy' && (
                                                         <Button size="sm" variant="danger" icon={<IconTrash size={14} />}
                                                             loading={pending === rowId} onClick={() => handleDeleteFlow(flow)}

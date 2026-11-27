@@ -627,46 +627,62 @@ code, .mono {
   .table.responsive td.actions::before { content: none; }
 }
 
-/* ---------- Telemetry Ribbon (Thanh trạng thái viễn thông liên hoàn) ---------- */
+/* ---------- Telemetry Ribbon (Lưới trạng thái viễn thông chia ô) ---------- */
 .telemetry-ribbon {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--surface);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: var(--fs-xs);
-  /* Xuống dòng thay vì cuộn ngang ẩn: cuộn ẩn làm mất các mục cuối (luật firewall, chu kỳ đo) mà không có dấu hiệu */
-  flex-wrap: wrap;
-  row-gap: var(--sp-1);
+  overflow: hidden;
 }
 
 .ribbon-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 2px var(--sp-3);
-  border-right: 1px solid var(--border);
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface);
+  min-width: 0;
 }
-.ribbon-item:last-child { border-right: 0; }
 .ribbon-label {
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ribbon-val {
   font-weight: 600;
+  font-size: var(--fs-sm);
   color: var(--text);
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ribbon-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+@media (max-width: 1360px) {
+  .telemetry-ribbon {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .telemetry-ribbon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ---------- Master-Detail Workspace Grid ---------- */
@@ -777,7 +793,229 @@ code, .mono {
   }
 }
 
+/* ---------- Action Dropdown Menu (Overflow Menu) ---------- */
+.dropdown-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: var(--shadow-overlay);
+}
+
+.dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .1s ease, color .1s ease;
+}
+.dropdown-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.dropdown-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.dropdown-item.danger {
+  color: var(--danger);
+}
+.dropdown-item.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.dropdown-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 4px;
+}
+.row-muted td:not(.actions) {
+  opacity: 0.6;
+}
+
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- Topology Fullscreen Mode ---------- */
+.topo-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+}
+.topo-fullscreen-overlay .topo-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.topo-fullscreen-overlay .topo-svg {
+  width: 100%;
+  height: 100%;
+  max-height: calc(100vh - 110px);
+}
+
+/* ---------- Port Inspector Pills with Live Traffic & QoS ---------- */
+.port-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.port-traffic-badge {
+  font-size: 10px;
+  font-family: var(--mono);
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+.port-chip-btn.active .port-traffic-badge {
+  background: var(--accent);
+  color: #fff;
+}
+.port-traffic-badge.hot {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+}
+.port-qos-badge {
+  font-size: 9px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--info-soft);
+  color: var(--info);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* ---------- Host Inspector Details Banner ---------- */
+.host-inspector-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.host-inspector-info {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.host-inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ---------- Flow Search Box ---------- */
+.flow-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  min-width: 220px;
+  position: relative;
+}
+.flow-search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.flow-search-input {
+  height: 28px;
+  padding-left: 28px;
+  padding-right: 24px;
+  font-size: 12px;
+  width: 100%;
+}
+.flow-search-clear {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 2px;
+}
+.flow-search-clear:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* ---------- Quick Preset Chips for Firewall Form ---------- */
+.quick-chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+.quick-chips-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.quick-chip-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: all .1s ease;
+}
+.quick-chip-btn:hover {
+  background: var(--surface-2);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.swap-inputs-btn {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all .1s ease;
+  align-self: flex-end;
+  margin-bottom: 8px;
+}
+.swap-inputs-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }

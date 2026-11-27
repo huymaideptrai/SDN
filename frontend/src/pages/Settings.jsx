@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { errorMessage, getCurrentUser, isAdmin } from '../api/auth';
 import { formatDateTime } from '../api/format';
 import { useConfirm, useToast } from '../context/feedback';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Skeleton } from '../components/ui';
-import { IconKey, IconRefresh, IconUserPlus } from '../components/icons';
+import { IconKey, IconLock, IconMoreHorizontal, IconRefresh, IconSearch, IconShield, IconTrash, IconUserPlus, IconX } from '../components/icons';
 import SnmpSettings from '../components/SnmpSettings';
 
 const ACTION_LABELS = {
@@ -17,12 +17,13 @@ const ACTION_LABELS = {
     CREATE_USER: 'Tạo người dùng',
     UPDATE_USER: 'Cập nhật người dùng',
     RESET_PASSWORD: 'Đặt lại mật khẩu',
+    DELETE_USER: 'Xoá người dùng',
     SET_SNMP: 'Cấu hình SNMP',
     DELETE_SNMP: 'Xoá cấu hình SNMP',
 };
 const ACTION_TONES = {
     ADD_FLOW_POLICY: 'accent', SET_QOS: 'info', DELETE_FLOW_POLICY: 'danger', DELETE_FLOW: 'danger', DELETE_QOS: 'danger',
-    RESET_PASSWORD: 'warning', UPDATE_USER: 'warning', SET_SNMP: 'info', DELETE_SNMP: 'danger',
+    RESET_PASSWORD: 'warning', UPDATE_USER: 'warning', DELETE_USER: 'danger', SET_SNMP: 'info', DELETE_SNMP: 'danger',
 };
 
 const describeDetails = (details) => {
@@ -109,26 +110,22 @@ const AccountTab = () => {
     );
 };
 
-// ---------- Hộp thoại đặt lại mật khẩu ----------
-const ResetPasswordDialog = ({ user, onClose, onDone }) => {
-    const toast = useToast();
-    const [password, setPassword] = useState('');
-    const [saving, setSaving] = useState(false);
-    const formRef = useRef(null);
-    const inputRef = useRef(null);
+// Hook dùng chung cho modal: focus vào input đầu tiên, giữ Tab bên trong dialog, ESC để đóng và khôi phục focus
+const useDialogFocusTrap = (dialogRef, initialFocusRef, onClose) => {
     const prevFocusRef = useRef(document.activeElement);
 
     useEffect(() => {
-        inputRef.current?.focus();
+        initialFocusRef.current?.focus();
         const previousFocus = prevFocusRef.current;
+
         const handleKeyDown = (e) => {
             if (e.key === 'Escape') {
                 e.preventDefault();
                 onClose();
                 return;
             }
-            if (e.key === 'Tab' && formRef.current) {
-                const focusable = formRef.current.querySelectorAll(
+            if (e.key === 'Tab' && dialogRef.current) {
+                const focusable = dialogRef.current.querySelectorAll(
                     'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
                 );
                 if (!focusable.length) return;
@@ -152,7 +149,18 @@ const ResetPasswordDialog = ({ user, onClose, onDone }) => {
                 previousFocus.focus();
             }
         };
-    }, [onClose]);
+    }, [dialogRef, initialFocusRef, onClose]);
+};
+
+// ---------- Hộp thoại đặt lại mật khẩu ----------
+const ResetPasswordDialog = ({ user, onClose, onDone }) => {
+    const toast = useToast();
+    const [password, setPassword] = useState('');
+    const [saving, setSaving] = useState(false);
+    const formRef = useRef(null);
+    const inputRef = useRef(null);
+
+    useDialogFocusTrap(formRef, inputRef, onClose);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -187,6 +195,181 @@ const ResetPasswordDialog = ({ user, onClose, onDone }) => {
     );
 };
 
+// ---------- Hộp thoại tạo tài khoản mới ----------
+const CreateUserDialog = ({ onClose, onCreated }) => {
+    const toast = useToast();
+    const [form, setForm] = useState({ username: '', email: '', password: '', role: 'viewer' });
+    const [creating, setCreating] = useState(false);
+    const formRef = useRef(null);
+    const nameRef = useRef(null);
+
+    useDialogFocusTrap(formRef, nameRef, onClose);
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setCreating(true);
+        try {
+            await axiosClient.post('/api/users', { ...form, email: form.email || null });
+            toast.success('Đã tạo người dùng', `${form.username} (${form.role === 'admin' ? 'Quản trị viên' : 'Chỉ xem'})`);
+            onCreated();
+        } catch (err) {
+            toast.error('Không thể tạo người dùng', errorMessage(err));
+            setCreating(false);
+        }
+    };
+
+    return (
+        <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+            <form ref={formRef} className="dialog dialog-wide" role="dialog" aria-modal="true" aria-labelledby="create-user-title" onSubmit={handleSubmit}>
+                <div className="dialog-body" style={{ flexDirection: 'column' }}>
+                    <h2 className="dialog-title" id="create-user-title">Tạo người dùng mới</h2>
+                    <p className="dialog-msg">Tài khoản mới có thể đăng nhập vào bộ điều khiển SDN ngay sau khi tạo.</p>
+                    <div className="form" style={{ marginTop: 8 }}>
+                        <div className="form-row">
+                            <Field label="Tên đăng nhập" htmlFor="nu-name">
+                                <input id="nu-name" ref={nameRef} className="input" required minLength={3} maxLength={50} autoComplete="off"
+                                    value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
+                            </Field>
+                            <Field label="Email (không bắt buộc)" htmlFor="nu-email">
+                                <input id="nu-email" type="email" className="input" autoComplete="off"
+                                    value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                            </Field>
+                        </div>
+                        <div className="form-row">
+                            <Field label="Mật khẩu" htmlFor="nu-pw" hint="Tối thiểu 6 ký tự">
+                                <input id="nu-pw" type="password" className="input" required minLength={6} autoComplete="new-password"
+                                    value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                            </Field>
+                            <Field label="Vai trò" htmlFor="nu-role">
+                                <select id="nu-role" className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                                    <option value="viewer">Chỉ xem</option>
+                                    <option value="admin">Quản trị viên</option>
+                                </select>
+                            </Field>
+                        </div>
+                    </div>
+                </div>
+                <div className="dialog-actions">
+                    <Button type="button" onClick={onClose}>Huỷ</Button>
+                    <Button type="submit" variant="primary" loading={creating} icon={<IconUserPlus size={14} />}>Tạo người dùng</Button>
+                </div>
+            </form>
+        </div>
+    );
+};
+
+// ---------- Menu ngữ cảnh thao tác tài khoản (Progressive Disclosure) ----------
+const UserActionMenu = ({ user, busy, onToggleRole, onResetPassword, onToggleActive, onDeleteUser }) => {
+    const [pos, setPos] = useState(null);
+    const btnRef = useRef(null);
+    const menuRef = useRef(null);
+
+    useEffect(() => {
+        if (!pos) return undefined;
+        const close = () => setPos(null);
+        const onPointerDown = (e) => {
+            if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return;
+            close();
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                close();
+                btnRef.current?.focus();
+            }
+        };
+        document.addEventListener('mousedown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+        return () => {
+            document.removeEventListener('mousedown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('scroll', close, true);
+            window.removeEventListener('resize', close);
+        };
+    }, [pos]);
+
+    const toggleOpen = () => {
+        if (pos) {
+            setPos(null);
+            return;
+        }
+        const rect = btnRef.current.getBoundingClientRect();
+        const menuHeight = 188;
+        const openUp = window.innerHeight - rect.bottom < menuHeight && rect.top > menuHeight;
+        setPos({
+            right: Math.max(8, window.innerWidth - rect.right),
+            top: openUp ? rect.top - menuHeight - 4 : rect.bottom + 4,
+        });
+    };
+
+    const runAction = (fn) => {
+        setPos(null);
+        fn();
+    };
+
+    return (
+        <>
+            <Button
+                ref={btnRef}
+                size="sm"
+                className="btn-icon"
+                loading={busy}
+                aria-label={`Thao tác tài khoản ${user.username}`}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(pos)}
+                onClick={toggleOpen}
+            >
+                <IconMoreHorizontal size={15} />
+            </Button>
+            {pos && (
+                <div
+                    ref={menuRef}
+                    className="dropdown-menu"
+                    role="menu"
+                    aria-label={`Tuỳ chọn cho ${user.username}`}
+                    style={{ top: pos.top, right: pos.right }}
+                >
+                    <button type="button" className="dropdown-item" role="menuitem" onClick={() => runAction(onToggleRole)}>
+                        <IconShield size={14} />
+                        {user.role === 'admin' ? 'Hạ xuống chỉ xem' : 'Cấp quyền quản trị'}
+                    </button>
+                    <button type="button" className="dropdown-item" role="menuitem" onClick={() => runAction(onResetPassword)}>
+                        <IconKey size={14} />
+                        Đặt lại mật khẩu
+                    </button>
+                    <div className="dropdown-divider" role="separator" />
+                    <button
+                        type="button"
+                        className={`dropdown-item ${user.is_active ? 'danger' : ''}`}
+                        role="menuitem"
+                        onClick={() => runAction(onToggleActive)}
+                    >
+                        <IconLock size={14} />
+                        {user.is_active ? 'Khoá tài khoản' : 'Mở khoá tài khoản'}
+                    </button>
+                    <button
+                        type="button"
+                        className="dropdown-item danger"
+                        role="menuitem"
+                        onClick={() => runAction(onDeleteUser)}
+                    >
+                        <IconTrash size={14} />
+                        Xoá tài khoản
+                    </button>
+                </div>
+            )}
+        </>
+    );
+};
+
+const USER_FILTERS = [
+    { key: 'all', label: 'Tất cả' },
+    { key: 'active', label: 'Hoạt động' },
+    { key: 'locked', label: 'Đã khoá' },
+];
+
 // ---------- Tab Người dùng (admin) ----------
 const UsersTab = () => {
     const toast = useToast();
@@ -194,9 +377,9 @@ const UsersTab = () => {
     const me = getCurrentUser();
     const [users, setUsers] = useState({ status: 'loading' });
     const [reloadKey, setReloadKey] = useState(0);
-    const [form, setForm] = useState({ username: '', email: '', password: '', role: 'viewer' });
-    const [creating, setCreating] = useState(false);
+    const [statusFilter, setStatusFilter] = useState('all');
     const [pending, setPending] = useState(null);
+    const [createOpen, setCreateOpen] = useState(false);
     const [resetUser, setResetUser] = useState(null);
 
     useEffect(() => {
@@ -214,21 +397,6 @@ const UsersTab = () => {
     }, [reloadKey]);
     const reload = () => setReloadKey(k => k + 1);
 
-    const handleCreate = async (e) => {
-        e.preventDefault();
-        setCreating(true);
-        try {
-            await axiosClient.post('/api/users', { ...form, email: form.email || null });
-            toast.success('Đã tạo người dùng', `${form.username} (${form.role === 'admin' ? 'Quản trị viên' : 'Chỉ xem'})`);
-            setForm({ username: '', email: '', password: '', role: 'viewer' });
-            reload();
-        } catch (err) {
-            toast.error('Không thể tạo người dùng', errorMessage(err));
-        } finally {
-            setCreating(false);
-        }
-    };
-
     const update = async (user, changes, confirmOpts) => {
         if (confirmOpts && !(await confirm(confirmOpts))) return;
         setPending(user.id);
@@ -243,51 +411,89 @@ const UsersTab = () => {
         }
     };
 
+    const deleteUser = async (user) => {
+        const ok = await confirm({
+            title: `Xoá vĩnh viễn tài khoản ${user.username}?`,
+            message: 'Tài khoản này sẽ bị gỡ hoàn toàn khỏi hệ thống điều khiển SDN. Thao tác này không thể hoàn tác.',
+            confirmLabel: 'Xoá tài khoản',
+            variant: 'danger',
+        });
+        if (!ok) return;
+        setPending(user.id);
+        try {
+            await axiosClient.delete(`/api/users/${user.id}`);
+            toast.success('Đã xoá người dùng', user.username);
+            reload();
+        } catch (err) {
+            toast.error('Không thể xoá tài khoản', errorMessage(err));
+        } finally {
+            setPending(null);
+        }
+    };
+
+    const allUsers = users.status === 'ok' ? users.list : [];
+    const counts = {
+        all: allUsers.length,
+        active: allUsers.filter(u => u.is_active).length,
+        locked: allUsers.filter(u => !u.is_active).length,
+    };
+    const visibleUsers = allUsers.filter(u => {
+        if (statusFilter === 'active') return u.is_active;
+        if (statusFilter === 'locked') return !u.is_active;
+        return true;
+    });
+
     return (
         <>
-            <Card title="Tạo người dùng" subtitle="Tài khoản mới đăng nhập được ngay">
-                <form className="form" onSubmit={handleCreate}>
-                    <div className="form-row">
-                        <Field label="Tên đăng nhập" htmlFor="nu-name">
-                            <input id="nu-name" className="input" required minLength={3} maxLength={50} autoComplete="off"
-                                value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-                        </Field>
-                        <Field label="Email (không bắt buộc)" htmlFor="nu-email">
-                            <input id="nu-email" type="email" className="input" autoComplete="off"
-                                value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-                        </Field>
+            <Card
+                title="Danh sách người dùng"
+                subtitle="Quản lý phân quyền và trạng thái truy cập bộ điều khiển (bấm ⋯ để thao tác)"
+                actions={(
+                    <div className="toolbar">
+                        <Button size="sm" icon={<IconRefresh size={14} />} onClick={reload}>Làm mới</Button>
+                        <Button size="sm" variant="primary" icon={<IconUserPlus size={14} />} onClick={() => setCreateOpen(true)}>
+                            Tạo người dùng
+                        </Button>
                     </div>
-                    <div className="form-row">
-                        <Field label="Mật khẩu" htmlFor="nu-pw" hint="Tối thiểu 6 ký tự">
-                            <input id="nu-pw" type="password" className="input" required minLength={6} autoComplete="new-password"
-                                value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-                        </Field>
-                        <Field label="Vai trò" htmlFor="nu-role">
-                            <select id="nu-role" className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                                <option value="viewer">Chỉ xem</option>
-                                <option value="admin">Quản trị viên</option>
-                            </select>
-                        </Field>
+                )}
+                flush
+            >
+                {users.status === 'ok' && allUsers.length > 0 && (
+                    <div className="toolbar" style={{ padding: '10px 20px', borderBottom: '1px solid var(--border)' }}>
+                        {USER_FILTERS.map(f => (
+                            <button
+                                key={f.key}
+                                type="button"
+                                className="chip"
+                                aria-pressed={statusFilter === f.key}
+                                onClick={() => setStatusFilter(f.key)}
+                            >
+                                {f.label}
+                                <span className="count">{counts[f.key]}</span>
+                            </button>
+                        ))}
                     </div>
-                    <div><Button type="submit" variant="primary" loading={creating} icon={<IconUserPlus size={14} />}>Tạo người dùng</Button></div>
-                </form>
-            </Card>
+                )}
 
-            <Card title="Danh sách người dùng" actions={<Button size="sm" icon={<IconRefresh size={14} />} onClick={reload}>Làm mới</Button>} flush>
                 {users.status === 'loading' && <div style={{ padding: 20, display: 'grid', gap: 12 }}>{[0, 1, 2].map(i => <Skeleton key={i} height={20} />)}</div>}
                 {users.status === 'error' && <ErrorState message={users.error} onRetry={reload} />}
-                {users.status === 'ok' && users.list.length === 0 && <EmptyState title="Chưa có người dùng" />}
-                {users.status === 'ok' && users.list.length > 0 && (
+                {users.status === 'ok' && visibleUsers.length === 0 && (
+                    <EmptyState
+                        title={allUsers.length === 0 ? 'Chưa có người dùng' : 'Không có tài khoản nào trong mục này'}
+                        description={statusFilter === 'locked' ? 'Chưa có tài khoản nào bị khoá.' : undefined}
+                    />
+                )}
+                {users.status === 'ok' && visibleUsers.length > 0 && (
                     <div className="table-wrap">
                         <table className="table responsive">
                             <thead>
                                 <tr><th>Tên đăng nhập</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Đăng nhập gần nhất</th><th className="actions"><span className="sr-only">Thao tác</span></th></tr>
                             </thead>
                             <tbody>
-                                {users.list.map(u => {
+                                {visibleUsers.map(u => {
                                     const self = u.id === me?.userId;
                                     return (
-                                        <tr key={u.id}>
+                                        <tr key={u.id} className={!u.is_active ? 'row-muted' : undefined}>
                                             <td data-label="Tên"><span className="mono">{u.username}</span>{self && <> <Badge>Bạn</Badge></>}</td>
                                             <td data-label="Email">{u.email || '—'}</td>
                                             <td data-label="Vai trò">{u.role === 'admin' ? <Badge tone="accent">Quản trị viên</Badge> : <Badge>Chỉ xem</Badge>}</td>
@@ -295,24 +501,22 @@ const UsersTab = () => {
                                             <td data-label="Đăng nhập">{formatDateTime(u.last_login)}</td>
                                             <td className="actions">
                                                 {self ? <span className="hint">Đổi ở tab Tài khoản</span> : (
-                                                    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                                        <Button size="sm" loading={pending === u.id}
-                                                            onClick={() => update(u, { role: u.role === 'admin' ? 'viewer' : 'admin' }, u.role === 'admin' ? {
-                                                                title: `Hạ quyền ${u.username}?`, message: 'Người dùng sẽ chỉ còn quyền xem, có hiệu lực ngay.', confirmLabel: 'Hạ quyền',
-                                                            } : undefined)}>
-                                                            {u.role === 'admin' ? 'Hạ xuống chỉ xem' : 'Cấp quyền quản trị'}
-                                                        </Button>
-                                                        <Button size="sm" icon={<IconKey size={14} />} onClick={() => setResetUser(u)}>Đặt lại mật khẩu</Button>
-                                                        {u.is_active ? (
-                                                            <Button size="sm" variant="danger" onClick={() => update(u, { is_active: false }, {
-                                                                title: `Khoá tài khoản ${u.username}?`,
-                                                                message: 'Người dùng bị đăng xuất ngay và không thể đăng nhập cho đến khi được mở khoá.',
-                                                                confirmLabel: 'Khoá tài khoản',
-                                                            })}>Khoá</Button>
-                                                        ) : (
-                                                            <Button size="sm" onClick={() => update(u, { is_active: true })}>Mở khoá</Button>
-                                                        )}
-                                                    </span>
+                                                    <UserActionMenu
+                                                        user={u}
+                                                        busy={pending === u.id}
+                                                        onToggleRole={() => update(u, { role: u.role === 'admin' ? 'viewer' : 'admin' }, u.role === 'admin' ? {
+                                                            title: `Hạ quyền ${u.username}?`,
+                                                            message: 'Người dùng sẽ chỉ còn quyền xem, có hiệu lực ngay.',
+                                                            confirmLabel: 'Hạ quyền',
+                                                        } : undefined)}
+                                                        onResetPassword={() => setResetUser(u)}
+                                                        onToggleActive={() => u.is_active ? update(u, { is_active: false }, {
+                                                            title: `Khoá tài khoản ${u.username}?`,
+                                                            message: 'Người dùng bị đăng xuất ngay và không thể đăng nhập, nhưng lịch sử kiểm toán vẫn được lưu giữ.',
+                                                            confirmLabel: 'Khoá tài khoản',
+                                                        }) : update(u, { is_active: true })}
+                                                        onDeleteUser={() => deleteUser(u)}
+                                                    />
                                                 )}
                                             </td>
                                         </tr>
@@ -323,6 +527,12 @@ const UsersTab = () => {
                     </div>
                 )}
             </Card>
+            {createOpen && (
+                <CreateUserDialog
+                    onClose={() => setCreateOpen(false)}
+                    onCreated={() => { setCreateOpen(false); reload(); }}
+                />
+            )}
             {resetUser && <ResetPasswordDialog user={resetUser} onClose={() => setResetUser(null)} onDone={() => setResetUser(null)} />}
         </>
     );
@@ -333,6 +543,8 @@ const PAGE_SIZE = 50;
 
 const AuditTab = () => {
     const [action, setAction] = useState('');
+    const [userFilter, setUserFilter] = useState('');
+    const [search, setSearch] = useState('');
     const [limit, setLimit] = useState(PAGE_SIZE);
     const [reloadKey, setReloadKey] = useState(0);
     const [logs, setLogs] = useState({ key: null });
@@ -357,12 +569,34 @@ const AuditTab = () => {
     const loaded = logs.key !== null;
     const refreshing = loaded && logs.key !== key;
 
+    // Danh sách tài khoản đã xuất hiện trong lịch sử kiểm toán
+    const distinctUsers = useMemo(() => {
+        const raw = (logs.list || []).map(l => l.username).filter(Boolean);
+        return Array.from(new Set(raw));
+    }, [logs.list]);
+
+    // Lọc theo người thực hiện và tìm kiếm từ khoá (chi tiết, IP, switch)
+    const visibleLogs = useMemo(() => {
+        const list = logs.list || [];
+        if (!search.trim() && !userFilter) return list;
+        const q = search.trim().toLowerCase();
+        return list.filter(l => {
+            if (userFilter && l.username !== userFilter) return false;
+            if (!q) return true;
+            const userStr = (l.username || '').toLowerCase();
+            const actStr = (ACTION_LABELS[l.action] || l.action).toLowerCase();
+            const dpidStr = `switch ${l.dpid}`.toLowerCase();
+            const detailStr = describeDetails(l.details).toLowerCase();
+            return userStr.includes(q) || actStr.includes(q) || dpidStr.includes(q) || detailStr.includes(q);
+        });
+    }, [logs.list, search, userFilter]);
+
     return (
         <Card
             title="Nhật ký hoạt động"
             subtitle={loaded && logs.at ? `Mọi thao tác thay đổi cấu hình · tải lúc ${logs.at.toLocaleTimeString('vi-VN')}` : 'Mọi thao tác thay đổi cấu hình'}
             actions={(
-                <div className="toolbar">
+                <div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
                     <label className="inline-select">
                         <span className="label">Hành động</span>
                         <select className="select" value={action} onChange={(e) => { setAction(e.target.value); setLimit(PAGE_SIZE); }}>
@@ -370,6 +604,30 @@ const AuditTab = () => {
                             {Object.entries(ACTION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                         </select>
                     </label>
+                    {distinctUsers.length > 1 && (
+                        <label className="inline-select">
+                            <span className="label">Người thực hiện</span>
+                            <select className="select" value={userFilter} onChange={(e) => setUserFilter(e.target.value)}>
+                                <option value="">Tất cả</option>
+                                {distinctUsers.map(u => <option key={u} value={u}>{u}</option>)}
+                            </select>
+                        </label>
+                    )}
+                    <div className="flow-search-wrap" style={{ minWidth: 200 }}>
+                        <IconSearch size={14} className="flow-search-icon" />
+                        <input
+                            type="text"
+                            className="input flow-search-input"
+                            placeholder="Tìm theo chi tiết, IP, switch..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                        />
+                        {search && (
+                            <button type="button" className="flow-search-clear" onClick={() => setSearch('')} aria-label="Xoá tìm kiếm">
+                                <IconX size={12} />
+                            </button>
+                        )}
+                    </div>
                     <Button size="sm" icon={<IconRefresh size={14} />} loading={refreshing} onClick={() => setReloadKey(k => k + 1)}>Làm mới</Button>
                 </div>
             )}
@@ -377,16 +635,19 @@ const AuditTab = () => {
         >
             {!loaded && <div style={{ padding: 20, display: 'grid', gap: 12 }}>{[0, 1, 2, 3].map(i => <Skeleton key={i} height={20} />)}</div>}
             {loaded && logs.error && <ErrorState message={logs.error} onRetry={() => setReloadKey(k => k + 1)} />}
-            {loaded && !logs.error && logs.list.length === 0 && (
-                <EmptyState title="Chưa có hoạt động nào" description={action ? 'Không có bản ghi cho hành động này.' : undefined} />
+            {loaded && !logs.error && visibleLogs.length === 0 && (
+                <EmptyState
+                    title="Chưa có hoạt động nào"
+                    description={search.trim() ? `Không có bản ghi nào khớp với từ khoá "${search}".` : action ? 'Không có bản ghi cho hành động này.' : undefined}
+                />
             )}
-            {loaded && !logs.error && logs.list.length > 0 && (
+            {loaded && !logs.error && visibleLogs.length > 0 && (
                 <>
                     <div className="table-wrap">
                         <table className="table responsive">
                             <thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Hành động</th><th>Switch</th><th>Chi tiết</th></tr></thead>
                             <tbody>
-                                {logs.list.map(l => (
+                                {visibleLogs.map(l => (
                                     <tr key={l.id}>
                                         <td data-label="Thời gian" style={{ whiteSpace: 'nowrap' }}>{formatDateTime(l.timestamp)}</td>
                                         <td data-label="Người"><span className="mono">{l.username || '—'}</span></td>

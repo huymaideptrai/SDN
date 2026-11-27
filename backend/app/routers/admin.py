@@ -2,7 +2,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.models.database import get_db
-from app.models.models import AuditLog, User
+from app.models.models import AuditLog, FlowPolicy, User
 from app.schemas.schemas import AuditLogResponse, PasswordReset, UserCreate, UserDetail, UserUpdate
 from app.core.security import get_password_hash
 from app.core.dependencies import require_admin
@@ -74,6 +74,27 @@ def reset_password(user_id: int, body: PasswordReset, db: Session = Depends(get_
     _audit(db, admin, "RESET_PASSWORD", {"user_id": user.id, "username": user.username})
     db.commit()
     return {"status": "success", "message": f"Đã đặt lại mật khẩu cho {user.username}"}
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    user = _get_user(db, user_id)
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="Không thể tự xoá tài khoản của chính mình")
+
+    if user.role == "admin" and user.is_active:
+        active_admins = db.query(User).filter(User.role == "admin", User.is_active == True).count()
+        if active_admins <= 1:
+            raise HTTPException(status_code=400, detail="Hệ thống phải còn ít nhất một quản trị viên đang hoạt động")
+
+    username = user.username
+    # Giữ toàn vẹn dữ liệu: giải phóng foreign key trước khi xoá bản ghi người dùng
+    db.query(AuditLog).filter(AuditLog.user_id == user.id).update({"user_id": None})
+    db.query(FlowPolicy).filter(FlowPolicy.created_by == user.id).update({"created_by": None})
+    _audit(db, admin, "DELETE_USER", {"user_id": user.id, "username": username})
+    db.delete(user)
+    db.commit()
+    return {"status": "success", "message": f"Đã xoá người dùng {username}"}
 
 
 @router.get("/audit-logs", response_model=List[AuditLogResponse])

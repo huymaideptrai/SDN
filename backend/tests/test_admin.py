@@ -70,3 +70,30 @@ def test_reset_password_and_audit_log(client, admin_headers):
 
     logs = client.get("/api/audit-logs", headers=admin_headers).json()
     assert logs[0]["action"] == "RESET_PASSWORD" and logs[0]["username"] == "admin" and logs[0]["dpid"] == "-"
+
+
+def test_admin_deletes_user_keeps_audit_history(client, admin_headers, viewer_headers):
+    users = client.get("/api/users", headers=admin_headers).json()
+    viewer_id = next(u["id"] for u in users if u["username"] == "viewer")
+    # viewer có một dòng nhật ký của chính mình (đổi mật khẩu)
+    client.post("/auth/change-password", headers=viewer_headers,
+                json={"current_password": "viewer123", "new_password": "newpass456"})
+
+    res = client.delete(f"/api/users/{viewer_id}", headers=admin_headers)
+    assert res.status_code == 200
+    assert all(u["username"] != "viewer" for u in client.get("/api/users", headers=admin_headers).json())
+    # Token cũ của tài khoản đã xoá bị từ chối, không đăng nhập lại được
+    assert client.get("/auth/me", headers=viewer_headers).status_code == 401
+    assert client.post("/auth/login", data={"username": "viewer", "password": "newpass456"}).status_code in (400, 401)
+    # Nhật ký vẫn còn (người thực hiện để trống) và có dòng DELETE_USER
+    logs = client.get("/api/audit-logs", headers=admin_headers).json()
+    assert any(l["action"] == "DELETE_USER" and l["details"]["username"] == "viewer" for l in logs)
+    assert client.get("/api/audit-logs", headers=admin_headers).status_code == 200
+
+
+def test_delete_user_guards(client, admin_headers, viewer_headers):
+    me = client.get("/auth/me", headers=admin_headers).json()
+    assert client.delete(f"/api/users/{me['id']}", headers=admin_headers).status_code == 400
+    assert client.delete("/api/users/99999", headers=admin_headers).status_code == 404
+    # viewer không có quyền xoá
+    assert client.delete(f"/api/users/{me['id']}", headers=viewer_headers).status_code == 403
